@@ -1,3 +1,4 @@
+import gc
 import os
 from typing import Any, Dict
 
@@ -7,6 +8,7 @@ from torchvision import transforms
 from einops import rearrange
 
 from SatViT_model import SatViT
+from weights import ensure_weights
 
 
 class TerraViTModel:
@@ -47,8 +49,8 @@ class TerraViTModel:
         if self._model is not None:
             return
 
-        if not os.path.exists(self._weights_path):
-            raise RuntimeError(f"Model weights not found at '{self._weights_path}'")
+        # Fetches the checkpoint on first use if it is not on disk yet.
+        weights_path = ensure_weights(self._weights_path)
 
         # Determine hyperparameters based on model version
         if "V1" in self._weights_path:
@@ -93,8 +95,14 @@ class TerraViTModel:
         )
 
         # Load the state_dict from the checkpoint
-        state_dict = torch.load(self._weights_path, map_location=self._device)
+        state_dict = torch.load(weights_path, map_location=self._device)
         model.load_state_dict(state_dict)
+
+        # The checkpoint is ~348 MiB and is fully redundant once loaded. Drop it
+        # before returning so peak RSS stays near one copy instead of two — this
+        # is what keeps the container inside a 2 GB instance.
+        del state_dict
+        gc.collect()
 
         # Move to device and set to evaluation mode
         model.to(self._device)

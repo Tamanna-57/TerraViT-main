@@ -2,8 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import ChangeLineChart from "@/components/landing/ChangeLineChart";
-
-const API_BASE_URL = "http://localhost:8000";
+import { API_BASE_URL } from "@/lib/api";
 
 // Histogram bin edges
 const bins = [-1, -0.5, -0.2, 0, 0.2, 0.5, 1];

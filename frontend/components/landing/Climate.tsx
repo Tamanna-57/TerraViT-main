@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import dynamic from "next/dynamic";
+import { API_BASE_URL } from "@/lib/api";
 
 const ClimateMap = dynamic(() => import("./ClimateMap"), { ssr: false });
 
@@ -61,8 +62,6 @@ export default function Climate() {
       setLon(match.lon);
     }
   };
-
-  const API_BASE_URL = "http://localhost:8000";
 
   const fetchClimateRisk = async () => {
     setIsLoading(true);

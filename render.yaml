@@ -1,0 +1,57 @@
+# Render Blueprint for TerraViT (backend + frontend).
+# Deploy with: Render Dashboard -> New -> Blueprint -> pick this repo.
+#
+# NOTE ON PLAN: the backend runs a ~91M-parameter SatViT checkpoint. Peak RSS
+# during load is roughly 1 GB, so `standard` (2 GB) is the smallest plan that
+# works. `free` and `starter` are both 512 MB and will be OOM-killed.
+
+services:
+  - type: web
+    name: terravit-backend
+    runtime: docker
+    rootDir: fast-api-backend
+    dockerfilePath: ./Dockerfile
+    plan: standard
+    region: oregon
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: TERRAVIT_WEIGHTS_PATH
+        value: /var/weights/SatViT_V2.pt
+      # Checkpoint source. Point this at a Hugging Face *model* repo — model
+      # file hosting is unaffected by the Spaces compute quota.
+      - key: HF_WEIGHTS_REPO
+        sync: false
+      - key: HF_WEIGHTS_FILENAME
+        value: SatViT_V2.pt
+      # Only needed if the model repo is private.
+      - key: HF_TOKEN
+        sync: false
+      # Comma-separated frontend origins, e.g. https://terravit-frontend.onrender.com
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: WARMUP_ON_START
+        value: "true"
+    # Persists the checkpoint across restarts so it is downloaded once rather
+    # than on every cold start.
+    disk:
+      name: terravit-weights
+      mountPath: /var/weights
+      sizeGB: 2
+
+  - type: web
+    name: terravit-frontend
+    runtime: node
+    rootDir: frontend
+    plan: starter
+    region: oregon
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    startCommand: pnpm start
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Must be set at BUILD time — Next.js inlines NEXT_PUBLIC_* into the
+      # client bundle during `pnpm build`, not at container start.
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false

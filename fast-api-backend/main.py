@@ -4,7 +4,12 @@ from typing import Dict, List
 from datetime import datetime
 from PIL import Image
 import io
+import logging
+import os
+import threading
 import httpx
+
+logger = logging.getLogger("terravit")
 
 from schemas import (
     PredictionResponse,
@@ -24,20 +29,46 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Allow local dev origins by default
+# Origins come from ALLOWED_ORIGINS (comma-separated) so the deployed frontend
+# can be whitelisted without a code change. Defaults to local dev.
+_origins_env = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000")
+_allowed_origins = [o.strip() for o in _origins_env.split(",") if o.strip()]
+
+# A wildcard origin and credentialed requests are mutually exclusive per the
+# CORS spec — browsers reject the combination — so only send credentials when
+# the origins are explicit.
+_allow_credentials = "*" not in _allowed_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_allowed_origins,
+    allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
 @app.on_event("startup")
-async def load_model_on_startup() -> None:
-    """Load the TerraViT model when the server starts."""
-    terravit_model.load()
+async def warmup_model_on_startup() -> None:
+    """Optionally pre-load the model in the background.
+
+    Uvicorn runs lifespan startup *before* it binds the listening socket, so
+    loading a ~348 MiB checkpoint here synchronously would delay the port
+    opening past Render's port-detection window and fail the deploy. The load
+    is therefore lazy (triggered by the first request) and this warmup runs on
+    a background thread so the socket binds immediately either way.
+    """
+    if os.getenv("WARMUP_ON_START", "").lower() not in ("1", "true", "yes"):
+        return
+
+    def _warm() -> None:
+        try:
+            terravit_model.load()
+            logger.info("Model warmup complete.")
+        except Exception:  # noqa: BLE001 - warmup must never kill the process
+            logger.exception("Model warmup failed; will retry on first request.")
+
+    threading.Thread(target=_warm, name="model-warmup", daemon=True).start()
 
 
 @app.get("/health", response_model=HealthResponse)
